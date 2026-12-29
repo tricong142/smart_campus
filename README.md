@@ -1,88 +1,180 @@
-# Smart Campus — MVP local
+# Smart Campus
 
-Thiết kế đã được duyệt và các phân hệ phần mềm đã được triển khai: định danh chung, RFID/device, ví point, gửi xe, POS/kho, điểm danh giảng viên mở phiên, Flutter Web/Android và dashboard mô phỏng.
+**Đồ án Nhóm 2 · Lớp 68CS3 · Khoa Công nghệ thông tin · Trường Đại học Xây dựng Hà Nội**
 
-**RFID: phần cứng thật; Face/Camera/Liveness/OCR: DEMO; Gate: SIMULATOR; Payment: MOCK.** Firmware chưa flash/quét MFRC522/LCD thật. Các bản build và kiểm thử phần mềm không thay thế nghiệm thu phần cứng hoặc triển khai production.
+Smart Campus dùng chung hồ sơ sinh viên cho ba hoạt động trong trường gồm mua hàng tại căn tin, gửi xe và điểm danh. Một lần quét thẻ có thể xác nhận danh tính, nhưng mỗi dịch vụ có điều kiện hoàn tất riêng. Căn tin cần ghi thu và xuất kho, bãi xe cần xác nhận xe đã qua cổng, còn lớp học cần ghi nhận đúng sinh viên trong đúng phiên.
 
-- [Hướng dẫn cài và chạy](docs/SETUP_SMART_CAMPUS.md): native Windows hoặc Docker Compose, tài khoản local, kịch bản các vai trò, backup.
-- [Tệp triển khai](docs/implementation-files.md) và [124 route API](docs/api-routes.md).
-- [Kết quả và phần chưa nghiệm thu](docs/implementation-status.md): đối chiếu evidence, giới hạn và đường dẫn code.
-- [Nối dây, provision và flash ESP32](docs/RFID_SMART_CAMPUS.md).
-- [Thiết kế và test matrix](docs/implementation-plan.md), [API](docs/api-contracts.md), [thay camera thật](docs/camera-integration-guide.md).
+[Chạy trên Windows](#chạy-trên-windows) · [Demo 8 phút](#demo-8-phút) · [Kiến trúc](#kiến-trúc) · [Thẻ MIFARE](#thẻ-mifare) · [Kiểm thử](#kiểm-thử) · [Đối chiếu báo cáo](#đối-chiếu-báo-cáo)
 
-Từ thư mục `source`, trên máy hiện tại:
+> **Phạm vi thử nghiệm.** Có thể chạy kịch bản phần mềm mà không cần đầu đọc. Nạp điểm dùng `MOCK`, cổng xe dùng `SIMULATOR`, khuôn mặt và OCR trong kịch bản dùng `DEMO`. Ví, tồn kho, lượt xe và bản ghi điểm danh được lưu trên PostgreSQL. Hệ thống dành cho môi trường phát triển và kiểm thử.
+
+## Chạy trên Windows
+
+Cần Git, PowerShell, **Node.js 24.x** kèm npm, **PostgreSQL 17** và **Flutter từ 3.38.0** với Dart `>=3.11.0 <4.0.0`. Kiểm tra phiên bản theo [backend/package.json](backend/package.json) và [flutter/app/pubspec.yaml](flutter/app/pubspec.yaml). Các lệnh dưới đây dùng Flutter trong `PATH` và PostgreSQL ở vị trí cài đặt mặc định.
 
 ```powershell
+git clone https://github.com/tricong142/smart_campus.git
+Set-Location smart_campus
+
+New-Item -ItemType Directory -Force -Path .work | Out-Null
+Push-Location backend
+npm ci
+Pop-Location
+
+Push-Location flutter/app
+flutter pub get
+flutter build web --release --no-web-resources-cdn
+Pop-Location
+
 .\tools\start-campus.ps1
 ```
 
-Trên GitHub, nội dung thư mục `source` là root của repository, vì vậy chạy lệnh từ root sau khi clone. Cần Node 24, PostgreSQL 17 và Flutter/Android SDK phù hợp; các SDK/cache riêng của máy phát triển không nằm trong Git. Cài backend bằng `npm ci` trong `backend`, xem runbook cho cấu hình toolchain và build Flutter.
+Nếu đã clone, bắt đầu từ bước tạo `.work` tại thư mục gốc repo. [Script khởi động](tools/start-campus.ps1) tạo cụm PostgreSQL cục bộ ở cổng `54332`, chạy migration, tạo dữ liệu mẫu và phục vụ bản Web đã build tại **[localhost:8081](http://localhost:8081)**. Có thể truyền `-PgBin` và `-Node` nếu cài công cụ ở vị trí khác.
 
-Web/API ở [localhost:8081](http://localhost:8081). Mở `.work/campus-access.txt` tại máy để lấy tài khoản và PIN được sinh ngẫu nhiên. Không paste/commit tệp này. Khi đổi source Flutter, chạy `.\tools\verify-flutter.ps1 -Stage all` trước. Chi tiết prerequisite và lệnh Docker ở runbook.
-
-API mới: `/api/v1`; entry point `backend/server.ts`; business modules ở `backend/src`; schema `campus` được thêm bằng migrations. Prototype cũ ở `backend/prototype-server.ts` và schema `public` được giữ nguyên. Không tự nhập dữ liệu cũ khi chưa chốt mapping.
-
-Bản bàn giao tạo bởi `tools/package-campus.py`: `output/SmartCampus_Web.zip`, `output/SmartCampus_debug.apk`, `output/SmartCampus_Source.zip`. Xem SHA-256 và trạng thái ở `docs/evidence/campus-artifacts.json` sau khi đóng gói. APK debug mặc định nối Android emulator tại `http://10.0.2.2:8081`; thiết bị thật cần build với `--dart-define=API_BASE_URL=<URL_API>` và cấu hình TLS thích hợp.
-
-Git chỉ chứa mã nguồn, assets và tài liệu. APK/ZIP, Web đã build, model weights, database, backup, `.work` và credential local được loại khỏi repository. Manifest/license của models và các file cấu hình mẫu vẫn được giữ. Các đường dẫn artefact trong hồ sơ lịch sử mô tả kết quả tạo tại máy phát triển, không phải file có sẵn sau khi clone.
-
-## Hồ sơ prototype tuần 1 (lịch sử)
-
-Nội dung bên dưới được giữ để truy vết công việc trước Smart Campus. Lệnh `/v1/device-events`, camera spike và kết quả tuần 1 thuộc prototype; không áp dụng cho backend mới. Trạng thái hiện hành luôn xem báo cáo và runbook phía trên.
-
-Bản xây lại ngày 05/11/2026 để hoàn thiện tuần 1, **kế thừa chọn lọc TapCard**. Đọc [quyết định kế thừa](docs/KE_THUA_TAPCARD.md), [checklist nghiệm thu](NGHIEM_THU_TUAN_1.md), [kiến trúc](docs/KIEN_TRUC.md) và [nguồn code dùng lại](THIRD_PARTY_NOTICES.md).
-
-Chuẩn bị báo cáo: file Word local `output/Bao_cao_Tuan_1_Trinh_Thay_05_11.docx` (không đưa vào Git), [kịch bản 8–10 phút](docs/KICH_BAN_BAO_CAO.md). Chạy `.\tools\demo-week1.ps1` từ source để demo backend trên DB riêng; xem docs/evidence/demo-backend.json. Đây là đầu vào thiết bị giả lập, không thay quét RFID thật. Người dùng đã cho phép cài SDK và chấp thuận Android SDK License ngày05/11; thiết bị thật hiện chưa sẵn để thử.
-
-Đầu vào: kế hoạch 8 tuần v2, PDF thẻ sinh viên và repo TapCard do người dùng cung cấp. Thứ tự ưu tiên: yêu cầu người dùng và lịch 8 tuần; PDF cung cấp nghiệp vụ. Scope gồm Web/APK Android, định danh chung, RFID/Face 1:1, điểm danh, ví tiền mô phỏng, căn tin và gửi xe. Face 1:N/OCR/OMR/Google Play ngoài MVP.
-
-## Cấu trúc và entry point
-
-| Thư mục | Vai trò |
-| --- | --- |
-| backend/server.ts, app.ts | Node 24 native TypeScript, Express; pool PostgreSQL và prototype device-events |
-| database/001.sql | Schema mới; transaction/unique/FK/ledger guard, không dùng Mongoose |
-| ai-service/app.py, runtime.py | FastAPI nội bộ, OpenCV model smoke; chưa cấp Face VERIFIED |
-| flutter/template/lib/main.dart | Spike camera, dùng ModernButton kế thừa, chưa là app nghiệp vụ |
-| firmware/rfid_spike | Luồng RFID/LCD đối chiếu TapCard, truyền HTTPS/ACK/event mới |
-| deploy | Blueprint staging; chưa có VPS hoặc Docker build |
-| docs/evidence | Kết quả chạy bản mới; không dùng số cũ làm evidence |
-| docs/THIET_KE_THAM_KHAO_02_11.md | Thiết kế/SRS/lịch/test plan trích báo cáo cũ, có đánh dấu lịch sử |
-
-## Chạy lại kiểm thử backend
-
-Yêu cầu Node 24, PostgreSQL 17. Trong backend chạy npm ci bằng npm đi cùng Node 24. Sau đó từ source:
+Mở cửa sổ PowerShell thứ hai để kiểm tra API.
 
 ```powershell
-.\tools\test-postgres.ps1 -Node 'C:\duong-dan-node24\node.exe'
+Invoke-RestMethod http://localhost:8081/healthz
+Invoke-RestMethod http://localhost:8081/readyz
 ```
 
-Script khởi tạo cluster test riêng source/.work/postgres-rebuild, chỉ nghe 127.0.0.1:54329, DB smartcard_rebuild_test, chạy kiểm tra TypeScript và test, rồi tắt cluster của mình. Test reset dữ liệu DB test. Không trỏ vào DB thật. Trust auth chỉ dùng local cluster này. Lần đầu có thể mất một phút khi initdb.
+- `/healthz` cho biết tiến trình API đang chạy. `/readyz` kiểm tra khả năng phục vụ với cơ sở dữ liệu. Nếu API phản hồi nhưng giao diện chưa xuất hiện, kiểm tra `flutter/app/build/web/index.html` rồi khởi động lại backend.
+- Mở `.work/campus-access.txt` trên máy để lấy mật khẩu và PIN thử nghiệm. Các tài khoản gồm `student`, `student2`, `canteen`, `parking`, `lecturer` và `admin` với đuôi `@campus.test`. Dùng các cửa sổ trình duyệt có phiên đăng nhập riêng khi đổi vai trò.
+- Dừng bằng `Ctrl+C` trong cửa sổ chạy script. Dữ liệu được giữ lại giữa các lần chạy. Không đưa `.work`, tệp môi trường, PIN, token thiết bị hoặc ảnh khuôn mặt vào Git.
 
-Để chạy dev, dùng DB dev riêng, áp dụng 001.sql một lần; copy backend/.env.example thành .env, điền DATABASE_URL và CARD_HMAC_SECRET ngẫu nhiên >=32 ký tự rồi npm start. Backend mặc định loopback; chuẩn bị student, thẻ HMAC, device token hash, class/session/roster bằng công cụ dev, tham khảo cấu trúc trong test nhưng **không gọi fixture reset trên DB dev/thật**. Chưa có API quản trị để cấp các dữ liệu này trong tuần 1. Không dùng prototype cho người dùng thật khi Auth/RBAC và vận hành chưa hoàn thiện.
+<details>
+<summary>Chạy bằng Docker Compose thay cho cụm PostgreSQL cục bộ</summary>
 
-POST /v1/device-events nhận JSON event_id UUID v4, card_uid chuỗi 8/14/20 hex và purpose ATTENDANCE, Authorization Bearer token thiết bị. Token được hash SHA256 trong devices, UID HMAC server; không đưa HMAC secret lên ESP32. Endpoint từ chối field lạ, kể cả device_id. GET healthz là liveness, readyz kiểm migration. Endpoint khác chưa implement trả 404.
+Cần Docker đang chạy và bản Flutter Web đã build. Từ thư mục gốc repo, tạo cấu hình một lần rồi khởi động các dịch vụ.
 
-## Chạy lại AI
+```powershell
+node tools/init-compose.mjs
+docker compose --env-file deploy/.env -f deploy/compose.yaml config --quiet
+docker compose --env-file deploy/.env -f deploy/compose.yaml up --build -d
+docker compose --env-file deploy/.env -f deploy/compose.yaml ps
+```
 
-Tạo Python 3.12 venv ở .venv, cài ai-service/requirements.lock.txt. Chạy tools/fetch-models.py để tải weights public đã ghim commit và kiểm SHA256; manifest/license được lưu riêng. Từ ai-service chạy python -m unittest -v test_runtime; từ source chạy python tools/check-ai.py và python tools/benchmark-ai.py bằng interpreter venv.
+Nếu đã có `deploy/.env`, bỏ qua bước khởi tạo. Truy cập [localhost:8080](http://localhost:8080) và sử dụng `.work/compose-access.txt`. Compose có cơ sở dữ liệu và tài khoản riêng. Dịch vụ AI thuộc profile `future-camera`.
 
-HTTP test tự tạo token và tắt server loopback mình tạo. Kết quả mong đợi: health 200, thiếu token 401, readyz/verify có token 503 vì PAD chưa cấu hình. Benchmark dùng ảnh trống/tensor synthetic; không kết luận accuracy hoặc Face <3s trên VPS. AI không có DATABASE_URL.
+Dừng dịch vụ và giữ lại volume dữ liệu bằng lệnh sau.
 
-## Flutter và phần cứng
+```powershell
+docker compose --env-file deploy/.env -f deploy/compose.yaml down
+```
 
-Đã cài SDK riêng tại .work/toolchains: Flutter3.47.9, Dart3.13.7, AndroidAPI36/build-tools36.0.0 và adb37.0.1. Không thêm PATH toàn máy. Analyze không có issue, widget test và Web release đã đạt; trạng thái APK mới xem docs/evidence/flutter-build.json. Camera0.12.2 yêu cầu AndroidSDK24+; app minSdk24. Build chưa thay test camera máy thật.
+Xem [cấu hình Compose](deploy/compose.yaml) và [hướng dẫn triển khai, sao lưu](docs/SETUP_SMART_CAMPUS.md).
 
-Từ source chạy `.\tools\verify-flutter.ps1 -Stage all` để analyze/test/build lại trên app đã scaffold. Có thể dùng -Stage web hoặc -Stage apk khi chỉ cần build lại một phía sau khi kiểm các phần còn lại. Script dùng SDK/cache riêng và khôi phục biến môi trường khi xong; máy này cần jdk.net.unixdomain.tmpdir trỏ tới .work/jtmp để JavaSelector/Gradle chạy được. Probe và log ở docs/evidence/java-selector-*.txt. Không tắt firewall. tools/build-flutter.ps1 chỉ dành lần scaffold đầu, không ghi đè flutter/app có sẵn.
+</details>
 
-Doctor cảnh báo PATH do cố ý dùng SDK riêng; Windows desktop thiếu C++ không phải mục tiêu Web/Android; license Android không dùng đã bị từ chối, chỉ android-sdk-license được người dùng chấp thuận. Không ghi doctor “tất cả xanh”. Web dùng localhost hoặc HTTPS; APK debug tuần1 không là APK production. Không có ESP32/điện thoại sẵn trong phiên này để thử.
+## Demo 8 phút
 
-RFID: xác nhận đúng classic ESP32 trước khi dùng SS5/RST4/SPI18-19-23; LCD SDA21/SCL22/0x27 cần I2C scan và kiểm điện áp/pullup. MFRC522 thường dùng 3,3V, không mặc định LCD5V an toàn với GPIO. Cài/chốt version core và MFRC522, LiquidCrystal_I2C, ArduinoJson7 bằng compile thực. Copy secrets.example.h thành secrets.h, cấp Wi-Fi/token/root CA/URL HTTPS riêng. Firmware dùng setCACert, NTP; không bỏ kiểm TLS. Chưa compile/flash/thử board thật.
+Kịch bản theo mục 5.7 của báo cáo. Chọn sinh viên `DEMO001` có ví ban đầu bằng 0, sản phẩm `DEMO-01` còn 30 chiếc, lịch học hợp lệ và xe chưa có lượt gửi đang mở. Nếu đã chạy thử trước đó, ghi lại số dư và tồn kho đầu kỳ để so sánh mức thay đổi.
 
-Thử 1 thẻ hợp lệ, thẻ khóa/hết hạn, ngoài roster, phiên đóng và mất ACK. Đối chiếu event/record trong DB, không chỉ nhìn LCD. Retry tối đa 3 lần giữ cùng payload/event_id trong RAM; hết lần hoặc lỗi cần người vận hành kiểm tra. Chưa có queue bền vững qua mất điện. UID có thể sao chép, không quảng cáo là bằng chứng chống giả mạo.
+| Phút | Vai trò và thao tác | Kết quả cần quan sát |
+| --- | --- | --- |
+| 0–1 | Quản trị viên kiểm tra dữ liệu mẫu và thiết bị mô phỏng. | Có lớp tại `DEMO-A101` và đủ tài khoản cho các vai trò. |
+| 1–2 | Sinh viên nạp 100.000 điểm theo tỷ lệ mẫu 1:1. Gửi lại cùng nội dung và cùng `Idempotency-Key` qua API. | Chỉ một lệnh nạp được ghi nhận. Ví có 100.000 điểm. |
+| 2–4 | Thu ngân tạo đơn một bánh mì `DEMO-01`. Dùng `demo-pos`, mô phỏng nhận diện thành công và chọn luồng duyệt PIN qua API. | Đơn chuyển sang `COMPLETED`. Tồn kho còn 29, ví còn 85.000 điểm. |
+| 4–6 | Nhân viên bãi xe ghi nhận biển `59-A1 123.45`. Ở cả chiều vào và ra, đợi `OPENED` rồi gửi `PASSAGE`. | Phí một lượt là 3.000 điểm. Chỉ hoàn tất thu phí khi xác nhận xe qua cổng ra. |
+| 6–7 | Giảng viên mở phiên đúng phòng, mô phỏng hai lần điểm danh cho `DEMO001` rồi đóng phiên. | `DEMO001` có một bản ghi. `DEMO002` được ghi vắng nếu có trong danh sách và chưa điểm danh. |
+| 7–8 | Sinh viên kiểm tra ví. Đối chiếu mã đơn, lượt xe và phiên học. | Ví đã ghi sổ **82.000 điểm**, không còn khoản giữ. |
 
-## Triển khai và quy trình nhóm
+**Vì sao phải xem cả khoản giữ?** Trước khi xe qua cổng ra, ví có 85.000 điểm đã ghi sổ, 3.000 đang giữ và 82.000 khả dụng. Sau khi thu, số đã ghi sổ giảm còn 82.000 và khoản giữ về 0. Số khả dụng giống nhau ở cả hai thời điểm.
 
-Người dùng chọn production thuê VPS4vCPU/8GB/80–100GB và staging tạm trên máy nhóm; chưa mua. Đọc docs/PHUONG_AN_TRIEN_KHAI.md để đối chiếu trần600.000đ/tháng và điều kiệnHTTPS staging. Compose là blueprint DB/backend/AI/proxy, chưa build image/deploy và máy hiện chưa có DockerCLI được kiểm chứng. Hai môi trường dùng DB/volume/secret/role khác nhau; không publishDB/AI. Tạo role app tối thiểu quyền sau bootstrap owner; chưa có Payment posting, worker, backup scheduler, giám sát, resource limits hoặc release signing. InitSQL chỉ chạy trên volume mới; nâng cấp cần migration có backup, không xóa volume.
+Các tuyến nghiệp vụ dùng tiền tố `/api/v1`. Xem [khai báo API](backend/src/app.ts) và [ví dụ gửi yêu cầu](tools/smoke-compose.mjs). Khi thử lại cùng thao tác, giữ nguyên khóa và nội dung. Với thao tác mới, dùng khóa mới và `expectedVersion` hiện tại nếu tuyến yêu cầu.
 
-Mỗi task: đọc source → hiểu input/output/invariant → xác định nguyên nhân → nêu file/rủi ro → sửa nhỏ → chạy test → review chéo và ghi evidence. Hai người 20 giờ/người/tuần; AI hỗ trợ code nhưng không thay người review. Không đưa secret/Face data vào prompt hoặc Git. Chưa tạo Git remote/commit hoặc triển khai dịch vụ bên ngoài trong phiên này.
+## Kiến trúc
+
+```mermaid
+flowchart LR
+    UI["Flutter Web / Android"] <-->|HTTP và Socket.IO| API["Node.js / Express"]
+    ESP["ESP32 và đầu đọc RFID"] <-->|MQTT| Broker["MQTT broker"]
+    Broker <--> Bridge["Cầu MQTT"]
+    Bridge -->|HTTP| API
+    API <--> DB[("PostgreSQL")]
+    API <--> Face["Dịch vụ khuôn mặt Python"]
+    DB --> Worker["Worker xử lý sự kiện"]
+    Worker -->|Socket.IO| UI
+    classDef mono fill:#fff,stroke:#111,color:#111
+    class UI,API,ESP,Broker,Bridge,DB,Face,Worker mono
+    linkStyle default stroke:#222
+```
+
+Sơ đồ thể hiện các thành phần logic. [backend/server.ts](backend/server.ts) khởi động API, worker và cầu MQTT trong cùng tiến trình. Cầu chỉ hoạt động khi có cấu hình MQTT. Nhánh đối sánh ảnh thật cần môi trường Python và mô hình tương ứng.
+
+| Phân hệ | Mã nguồn | Quy tắc cần kiểm tra |
+| --- | --- | --- |
+| Giao diện và phân quyền | [Flutter](flutter/app/lib/main.dart) · [Xác thực](backend/src/auth.ts) | Kiểm tra vai trò trên máy chủ và phạm vi dữ liệu của người dùng. |
+| Định danh | [Thiết bị](backend/src/devices.ts) · [Cầu MQTT](backend/src/mqtt-bridge.ts) | Sự kiện phải khớp thiết bị, ngữ cảnh và challenge. Xác nhận danh tính chưa làm thay đổi số dư. |
+| Ví và căn tin | [Ví](backend/src/wallet.ts) · [Căn tin](backend/src/canteen.ts) | Phân biệt giữ điểm, thu và hoàn. Đối chiếu giao dịch ví với đơn hàng và tồn kho. |
+| Bãi xe | [Xử lý lượt xe](backend/src/parking.ts) | Phân biệt lệnh mở cổng và sự kiện xe qua. Nếu mất phản hồi, cần xác minh trước khi tất toán. |
+| Điểm danh | [Xử lý phiên học](backend/src/attendance.ts) | Chốt danh sách khi mở phiên, tránh ghi trùng và bổ sung người vắng khi đóng phiên. |
+| Nhận diện khuôn mặt | [Điều phối](backend/src/face-service.ts) · [Đối sánh](ai-service/face_engine.py) · [Chất lượng ảnh](ai-service/face_quality.py) | YuNet phát hiện khuôn mặt, SFace trích xuất đặc trưng. Kết quả mô phỏng chưa đo độ chính xác thực tế. |
+
+### Cơ sở dữ liệu và mẫu thiết kế
+
+- **PostgreSQL** dùng schema `campus`. [Migration 002](database/migrations/002-campus.sql) định nghĩa bảng, ràng buộc và hàm `post_wallet`. [Migration 003](database/migrations/003-operational-indexes.sql) bổ sung chỉ mục. Tổng biến động của các dòng sổ thuộc cùng một giao dịch phải bằng 0.
+- **Strategy** được thể hiện qua các hợp đồng của [bộ cung cấp mô phỏng](backend/src/providers.ts). Một số nơi vẫn khởi tạo lớp cụ thể trực tiếp.
+- **Adapter** chuyển bản tin MQTT thành yêu cầu API và chuyển yêu cầu nhận diện từ Node.js sang Python.
+- **Transactional Outbox** lưu sự kiện cùng giao dịch nghiệp vụ. [Worker](backend/src/worker.ts) xử lý sau khi ghi dữ liệu. Bên nhận cần tính đến khả năng sự kiện được phát lại.
+
+## Thẻ MIFARE
+
+Luồng thử nghiệm MIFARE Classic 1K lưu điểm trực tiếp trên thẻ. Lệnh `PAY` ở đây không ghi nợ ví PostgreSQL. Màn hình điều khiển vẫn cần backend, MQTT và ESP32.
+
+| Lệnh | Tuyến sau `/api/v1` | Mục đích |
+| --- | --- | --- |
+| `WRITE` | `POST /offline-card/write` | Ghi hồ sơ, số điểm và thiết lập quyền truy cập vùng nhớ. |
+| `READ` | `POST /offline-card/read` | Đọc lại hồ sơ và số dư trên thẻ. |
+| `PAY` | `POST /offline-card/pay` | Trừ điểm trên thẻ rồi đọc lại để kiểm tra. |
+| `RESET` | `POST /offline-card/reset` | Đặt lại dữ liệu và cấu hình vùng nhớ của **thẻ thử dành riêng**. |
+| Trạng thái | `GET /offline-card/status` | Xem lệnh chờ, kết quả gần nhất và lịch sử tạm thời. |
+
+Firmware tạo Key A và Key B theo UID bằng SHA-256 và bí mật cấu hình, sau đó thiết lập Access Bits cho hai sector chứa dữ liệu. Xem [firmware ESP32](firmware/MqttCampusRFID/MqttCampusRFID.ino), [cấu hình mẫu](firmware/MqttCampusRFID/mqtt_secrets.example.h) và [màn hình Flutter](flutter/app/lib/features/offline_card_demo.dart).
+
+Phản hồi `armed` cho biết lệnh đã được chuyển cho cầu MQTT. Nếu mất phản hồi sau `PAY`, đọc lại số dư trước khi gửi lại. Sau `RESET`, kiểm tra dữ liệu trên thẻ và ánh xạ UID ở máy chủ. Cờ `locked` riêng lẻ chưa đủ để kết luận cả hai sector đã được đặt lại.
+
+## Kiểm thử
+
+Chạy từ thư mục gốc sau khi cài phụ thuộc. Script backend tạo cụm PostgreSQL thử riêng tại `127.0.0.1:54331`, kiểm tra TypeScript rồi chạy [campus.test.ts](backend/test/campus.test.ts). Bộ thử có thể đặt lại dữ liệu thử nghiệm.
+
+```powershell
+.\tools\test-campus.ps1
+
+Push-Location flutter/app
+flutter analyze
+flutter test
+Pop-Location
+```
+
+Nếu đang chạy Compose với dữ liệu dùng riêng cho demo, có thể chạy thêm `node tools/smoke-compose.mjs`. Script tạo giao dịch thật trong cơ sở dữ liệu thử. Khi chạy luồng tạo mới, script nạp **50.000** điểm trên số dư hiện có, sau đó chi 18.000 điểm. Mức tăng dự kiến là **32.000 điểm**. Đây là kịch bản khác với ví khởi đầu bằng 0 trong bảng demo.
+
+### Kết quả và giới hạn tại phiên bản báo cáo
+
+Báo cáo đối chiếu [commit ea0485d](https://github.com/tricong142/smart_campus/tree/ea0485d9cf947aa67db53f944771587c5bc4206d). Nhóm ghi nhận **36 phép kiểm tra** gồm 11 phép thử SQL, 11 phép thử hàm Node.js, 9 phép thử Python và 5 phép thử xử lý lệnh thẻ với các thành phần mô phỏng. Số này bao gồm các ca tái hiện lỗi. **24 kịch bản TC01–TC24** là danh sách nghiệm thu riêng.
+
+| Phát hiện | Bằng chứng và phạm vi |
+| --- | --- |
+| Nguồn điểm danh `REAL` | Ca D1 tái hiện lỗi `23514` do ràng buộc trong migration 002 chỉ nhận `DEMO` và `MANUAL`. Kịch bản demo dùng `DEMO`. |
+| Phản hồi `RESET` đến trễ | Ca R5 tái hiện việc kết quả cũ xóa lệnh chờ mới ở mức hàm backend. Cần đối chiếu `txId` khi kết thúc lệnh. |
+| Hạn chờ không đồng nhất | API đặt 45 giây, firmware đặt 90 giây kể từ lúc nhận lệnh. Cần kiểm thử trên thiết bị trước khi sử dụng thực tế. |
+| Xác nhận đặt lại thẻ | Nhánh `RESET` chưa kiểm tra hết giá trị trả về của thao tác ghi xóa và khôi phục cấu hình. Cần kiểm tra lại thẻ trước khi cấp lại. |
+
+Các script kiểm tra độc lập và log tương ứng nằm trong gói `Kiem_chung_Smart_Campus.zip` đi kèm báo cáo. [Thư mục evidence](docs/evidence/) lưu kết quả theo từng lần chạy của dự án. Không cộng các log lịch sử vào số phép kiểm tra của báo cáo.
+
+## Đối chiếu báo cáo
+
+| Phần báo cáo | Tài liệu và mã nguồn liên quan |
+| --- | --- |
+| Chương 1–2 · Phạm vi, yêu cầu, ca sử dụng | [Yêu cầu](docs/requirements.md) · [Luồng nghiệp vụ](docs/business-flows.md) |
+| Chương 3 · Kiến trúc, UML, thiết kế dữ liệu | [Kiến trúc](docs/architecture.md) · [Cơ sở dữ liệu](docs/database-design.md) · [Migration](database/migrations/) |
+| Chương 4 · Hiện thực | [Backend](backend/src/) · [Flutter](flutter/app/lib/features/) · [AI](ai-service/) · [ESP32](firmware/MqttCampusRFID/) |
+| Chương 5 · Triển khai, demo và kiểm thử | [Hướng dẫn chạy](docs/SETUP_SMART_CAMPUS.md) · [Compose](deploy/compose.yaml) · [Kiểm thử tích hợp](backend/test/campus.test.ts) |
+| Chương 6 · Quy trình phát triển có AI hỗ trợ | [Kế hoạch triển khai](docs/implementation-plan.md) · [Kết quả và phạm vi kiểm chứng](docs/implementation-status.md) |
+| Phụ lục A–D | Truy vết yêu cầu và ca thử, sơ đồ giao dịch, đối soát ví, đặt lại thẻ MIFARE. |
+
+Khi dùng AI để hỗ trợ sửa một nghiệp vụ, hãy xác định điều kiện cần giữ, đối chiếu cả tuyến API lẫn ràng buộc dữ liệu, tạo ca thử tái hiện và ca đối chứng, sau đó xem lại thay đổi và lưu kết quả. Ví dụ, với lỗi D1, cần kiểm tra đồng thời `checkinReal` và miền giá trị của `attendance_records.source` để tránh làm mất thông tin nguồn điểm danh.
+
+### Tài liệu lịch sử
+
+[Nguyên mẫu tuần 1](NGHIEM_THU_TUAN_1.md) dùng [prototype-server.ts](backend/prototype-server.ts), schema `public` và API `/v1`. Bản Smart Campus trong báo cáo dùng [server.ts](backend/server.ts), schema `campus` và API `/api/v1`. Xem thêm [quyết định kế thừa TapCard](docs/KE_THUA_TAPCARD.md) và [ghi nhận thành phần bên thứ ba](THIRD_PARTY_NOTICES.md).
